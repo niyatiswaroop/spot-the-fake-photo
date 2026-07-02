@@ -1,0 +1,10 @@
+# predict.py only needs these two (no sklearn dependency at inference time):
+numpy
+opencv-python
+pillow      # fallback decoder for formats cv2.imread can't handle (e.g. some HEIC)
+
+# only needed to run train.py / measure_latency.py, not for predict.py itself:
+scikit-learn
+
+# only needed for the optional demo_server.py (live camera demo):
+flask

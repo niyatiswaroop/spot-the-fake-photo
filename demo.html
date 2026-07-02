@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spot the Fake Photo — Live Demo</title>
+<style>
+  :root {
+    --real: #2fa84f;
+    --screen: #d64545;
+    --bg: #0f1115;
+    --panel: #1a1d24;
+    --text: #eef0f3;
+    --muted: #8b93a1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 40px;
+  }
+  h1 {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin: 0 0 4px;
+  }
+  p.sub {
+    color: var(--muted);
+    font-size: 0.9rem;
+    margin: 0 0 20px;
+    text-align: center;
+    max-width: 480px;
+  }
+  .stage {
+    position: relative;
+    width: min(92vw, 640px);
+    aspect-ratio: 4 / 3;
+    border-radius: 16px;
+    overflow: hidden;
+    background: #000;
+    border: 3px solid var(--panel);
+    transition: border-color 200ms ease;
+  }
+  .stage.real { border-color: var(--real); }
+  .stage.screen { border-color: var(--screen); }
+  video, #uploadedImg {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  #uploadedImg { display: none; }
+  .overlay {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    padding: 14px 16px;
+    background: linear-gradient(to top, rgba(0,0,0,0.75), rgba(0,0,0,0));
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .verdict {
+    font-size: 1.3rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .verdict.real { color: var(--real); }
+  .verdict.screen { color: var(--screen); }
+  .score {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.95rem;
+    color: var(--muted);
+  }
+  .meta {
+    margin-top: 14px;
+    display: flex;
+    gap: 18px;
+    font-size: 0.82rem;
+    color: var(--muted);
+  }
+  .meta b { color: var(--text); }
+  .bar-wrap {
+    position: relative;
+    width: min(92vw, 640px);
+    height: 8px;
+    border-radius: 6px;
+    margin-top: 16px;
+  }
+  .bar-track {
+    width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    background: linear-gradient(to right, var(--real), var(--screen));
+  }
+  .bar-marker {
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: #fff;
+    box-shadow: 0 0 4px rgba(0,0,0,0.5);
+    transform: translateX(-50%);
+    transition: left 250ms ease;
+  }
+  .status {
+    margin-top: 18px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-align: center;
+    min-height: 1.2em;
+  }
+  button {
+    margin-top: 10px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid #2b303a;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  button:hover { border-color: #3a4150; }
+  .upload-row {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .upload-row .divider {
+    width: min(92vw, 640px);
+    text-align: center;
+    color: #444a56;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 22px;
+  }
+  label.upload-btn {
+    background: var(--panel);
+    border: 1px solid #2b303a;
+    border-radius: 8px;
+    padding: 8px 16px;
+    cursor: pointer;
+  }
+  label.upload-btn:hover { border-color: #3a4150; }
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+  <h1>Spot the Fake Photo — Live Demo</h1>
+  <p class="sub">Point the camera at something real, then at a phone/laptop screen or a printed photo. The score updates live using the same model as <code>predict.py</code>.</p>
+
+  <div class="stage" id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <img id="uploadedImg" alt="uploaded photo">
+    <div class="overlay">
+      <div class="verdict" id="verdict">—</div>
+      <div class="score" id="scoreText">score: —</div>
+    </div>
+  </div>
+
+  <div class="bar-wrap">
+    <div class="bar-track"></div>
+    <div class="bar-marker" id="marker"></div>
+  </div>
+
+  <div class="meta">
+    <div>latency: <b id="latency">—</b></div>
+    <div>updated: <b id="updated">—</b></div>
+  </div>
+
+  <div class="status" id="status">requesting camera access…</div>
+  <button id="retryBtn" style="display:none">retry camera access</button>
+
+  <div class="divider">or</div>
+  <div class="upload-row">
+    <label class="upload-btn" for="fileInput">upload a photo to test</label>
+    <input type="file" id="fileInput" accept="image/*">
+    <button id="backToLiveBtn" style="display:none">back to live camera</button>
+  </div>
+
+<script>
+const video = document.getElementById('video');
+const stage = document.getElementById('stage');
+const verdictEl = document.getElementById('verdict');
+const scoreText = document.getElementById('scoreText');
+const marker = document.getElementById('marker');
+const latencyEl = document.getElementById('latency');
+const updatedEl = document.getElementById('updated');
+const statusEl = document.getElementById('status');
+const retryBtn = document.getElementById('retryBtn');
+const uploadedImg = document.getElementById('uploadedImg');
+const fileInput = document.getElementById('fileInput');
+const backToLiveBtn = document.getElementById('backToLiveBtn');
+
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d');
+
+const INTERVAL_MS = 900; // predict.py is ~300ms/image; leave headroom
+let inFlight = false;
+let loopHandle = null;
+let mode = 'live'; // 'live' or 'upload'
+
+async function startCamera() {
+  mode = 'live';
+  video.style.display = 'block';
+  uploadedImg.style.display = 'none';
+  backToLiveBtn.style.display = 'none';
+  fileInput.value = '';
+
+  statusEl.textContent = 'requesting camera access…';
+  retryBtn.style.display = 'none';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+      audio: false,
+    });
+    video.srcObject = stream;
+    statusEl.textContent = 'live — scoring every ~1s';
+    if (loopHandle) clearInterval(loopHandle);
+    loopHandle = setInterval(captureAndScore, INTERVAL_MS);
+  } catch (err) {
+    statusEl.textContent = 'camera access failed: ' + err.message;
+    retryBtn.style.display = 'inline-block';
+  }
+}
+
+function scoreBlob(blob, onDone) {
+  const t0 = performance.now();
+  fetch('/predict', { method: 'POST', body: blob })
+    .then((res) => res.json())
+    .then((data) => {
+      const dt = Math.round(performance.now() - t0);
+      if (data.error) {
+        statusEl.textContent = 'error: ' + data.error;
+      } else {
+        renderScore(data.score, dt);
+      }
+    })
+    .catch((err) => {
+      statusEl.textContent = 'server not reachable (' + err.message + ') — is demo_server.py running?';
+    })
+    .finally(() => { if (onDone) onDone(); });
+}
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+
+  // switch to upload mode: stop the live loop, show the chosen photo instead
+  mode = 'upload';
+  if (loopHandle) { clearInterval(loopHandle); loopHandle = null; }
+  video.style.display = 'none';
+  uploadedImg.style.display = 'block';
+  uploadedImg.src = URL.createObjectURL(file);
+  backToLiveBtn.style.display = 'inline-block';
+  retryBtn.style.display = 'none';
+
+  statusEl.textContent = 'scoring uploaded photo…';
+  scoreBlob(file, () => { statusEl.textContent = 'uploaded photo scored — pick another file, or go back to live'; });
+});
+
+backToLiveBtn.addEventListener('click', startCamera);
+
+function captureAndScore() {
+  if (mode !== 'live' || inFlight || video.videoWidth === 0) return;
+  inFlight = true;
+
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+  canvas.toBlob((blob) => {
+    scoreBlob(blob, () => {
+      inFlight = false;
+      if (mode === 'live') statusEl.textContent = 'live — scoring every ~1s';
+    });
+  }, 'image/jpeg', 0.85);
+}
+
+function renderScore(score, latencyMs) {
+  const pct = Math.round(score * 100);
+  const isScreen = score > 0.5;
+
+  stage.classList.toggle('real', !isScreen);
+  stage.classList.toggle('screen', isScreen);
+  verdictEl.classList.toggle('real', !isScreen);
+  verdictEl.classList.toggle('screen', isScreen);
+  verdictEl.textContent = isScreen ? 'SCREEN / RECAPTURE' : 'REAL PHOTO';
+  scoreText.textContent = 'score: ' + score.toFixed(3);
+
+  marker.style.left = pct + '%';
+
+  latencyEl.textContent = latencyMs + ' ms';
+  updatedEl.textContent = new Date().toLocaleTimeString();
+}
+
+retryBtn.addEventListener('click', startCamera);
+startCamera();
+</script>
+</body>
+</html>
